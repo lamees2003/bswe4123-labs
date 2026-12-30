@@ -1,0 +1,61 @@
+﻿services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    env_file:
+      - .env
+    ports:
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  room-booking:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: uvicorn room_booking.main:app --host 0.0.0.0 --port 8000
+    env_file:
+      - .env
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready').read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  exam-scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: uvicorn exam_scheduler.main:app --host 0.0.0.0 --port 8001
+    env_file:
+      - .env
+    ports:
+      - "8001:8001"
+    depends_on:
+      room-booking:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready').read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  notifier:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python -u consumers/notifier.py
+    env_file:
+      - .env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
